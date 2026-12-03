@@ -1,0 +1,14 @@
+[Desktop Entry]
+Name=PinguinPhone
+GenericName=Android Mirror & File Transfer
+GenericName[de]=Android-Spiegelung & Datentransfer
+Comment=Mirror and control your Android phone via USB and transfer files easily
+Comment[de]=Android-Smartphone per USB spiegeln, steuern und Dateien übertragen
+Exec=pinguin-phone
+Icon=io.github.doctorxch.PinguinPhone
+Terminal=false
+Type=Application
+Categories=System;Utility;
+Keywords=android;phone;mirror;scrcpy;adb;usb;transfer;files;
+StartupNotify=true
+StartupWMClass=io.github.doctorxch.PinguinPhone

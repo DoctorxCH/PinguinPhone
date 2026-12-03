@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.doctorxch.PinguinPhone</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+
+  <name>PinguinPhone</name>
+  <summary>Mirror and control Android phones via USB and transfer files easily</summary>
+  <summary xml:lang="de">Android-Smartphones per USB spiegeln, bedienen und Dateien übertragen</summary>
+
+  <description>
+    <p>
+      PinguinPhone is a beginner-friendly GTK4 and Libadwaita control center for connecting
+      your Android smartphone to Linux via USB cable — offering smooth screen mirroring with
+      mouse and keyboard control alongside a simple two-way file manager.
+    </p>
+    <ul>
+      <li>Guided one-click setup for ADB and scrcpy (no terminal knowledge required)</li>
+      <li>Smooth USB screen mirroring and direct mouse/keyboard control via scrcpy</li>
+      <li>Simple wired file browser with quick-access shortcuts for Photos, Downloads, and Documents</li>
+      <li>Drag-and-drop file upload to your phone and one-click download to your PC</li>
+      <li>Automatic MTP fallback detection when USB debugging is not enabled yet</li>
+    </ul>
+  </description>
+
+  <launchable type="desktop-id">io.github.doctorxch.PinguinPhone.desktop</launchable>
+
+  <url type="homepage">https://github.com/DoctorxCH/PinguinPhone</url>
+  <url type="bugtracker">https://github.com/DoctorxCH/PinguinPhone/issues</url>
+  <url type="contact">https://github.com/DoctorxCH/PinguinPhone/issues/new</url>
+  <url type="donation">https://buymeacoffee.com/doctorxch</url>
+
+  <developer id="io.github.doctorxch">
+    <name>Martin Kurka (DoctorxCH)</name>
+  </developer>
+
+  <categories>
+    <category>System</category>
+    <category>Utility</category>
+  </categories>
+
+  <content_rating type="oars-1.1" />
+
+  <releases>
+    <release version="0.1.0" date="2026-12-03">
+      <description>
+        <p>Initial release with guided USB connection assistant, scrcpy screen mirroring presets, screenshot capture, and wired ADB/MTP file transfer.</p>
+      </description>
+    </release>
+  </releases>
+</component>

@@ -1,0 +1,25 @@
+app-id: io.github.doctorxch.PinguinPhone
+runtime: org.gnome.Platform
+runtime-version: "48"
+sdk: org.gnome.Sdk
+command: pinguin-phone
+
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=all
+  - --filesystem=home
+  - --talk-name=org.freedesktop.Flatpak
+
+modules:
+  - name: pinguin-phone
+    buildsystem: simple
+    build-commands:
+      - pip3 install --no-build-isolation --no-deps --prefix=${FLATPAK_DEST} .
+      - install -Dm644 data/io.github.doctorxch.PinguinPhone.desktop ${FLATPAK_DEST}/share/applications/io.github.doctorxch.PinguinPhone.desktop
+      - install -Dm644 data/io.github.doctorxch.PinguinPhone.metainfo.xml ${FLATPAK_DEST}/share/metainfo/io.github.doctorxch.PinguinPhone.metainfo.xml
+      - install -Dm644 data/icons/hicolor/scalable/apps/io.github.doctorxch.PinguinPhone.svg ${FLATPAK_DEST}/share/icons/hicolor/scalable/apps/io.github.doctorxch.PinguinPhone.svg
+    sources:
+      - type: dir
+        path: ../..
