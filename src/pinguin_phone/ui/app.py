@@ -34,6 +34,7 @@ from ..scrcpy_runner import ScrcpySession  # noqa: E402
 from .dialogs import BugReportDialog, SetupDialog, SupportDialog  # noqa: E402
 from .files_view import FilesView  # noqa: E402
 from .mirror_view import MirrorView  # noqa: E402
+from .suite_dialog import PinguinAppsDialog, add_escaped_about_links  # noqa: E402
 
 APP_CSS = """
 .hero-card {
@@ -142,6 +143,7 @@ class PinguinPhoneWindow(Adw.ApplicationWindow):
 
         header.pack_end(self._build_main_menu_button())
         header.pack_end(self._build_bug_button())
+        header.pack_end(self._build_suite_button())
         header.pack_end(self._build_language_button())
 
         toolbar_view.add_top_bar(header)
@@ -198,9 +200,19 @@ class PinguinPhoneWindow(Adw.ApplicationWindow):
         btn.connect("clicked", lambda _b: self.open_bug_report())
         return btn
 
+    def _build_suite_button(self) -> Gtk.Button:
+        btn = Gtk.Button(
+            icon_name="view-app-grid-symbolic",
+            tooltip_text=t("suite.menu"),
+        )
+        btn.add_css_class("flat")
+        btn.connect("clicked", lambda _b: self.open_suite())
+        return btn
+
     def _build_main_menu_button(self) -> Gtk.MenuButton:
         menu = Gio.Menu()
         menu.append(t("menu.setup"), "app.setup")
+        menu.append(t("suite.menu"), "app.suite")
         menu.append(t("menu.report_bug"), "app.report-bug")
         support_sec = Gio.Menu()
         support_sec.append(t("menu.support"), "app.support")
@@ -256,6 +268,10 @@ class PinguinPhoneWindow(Adw.ApplicationWindow):
         dlg = SupportDialog(self)
         dlg.present(self)
 
+    def open_suite(self) -> None:
+        dlg = PinguinAppsDialog(self)
+        dlg.present(self)
+
     def rebuild_ui(self) -> None:
         """Refresh UI strings in place when language changes."""
         current_tab = self._view_stack.get_visible_child_name() or "mirror"
@@ -295,6 +311,10 @@ class PinguinPhoneApp(Adw.Application):
         support_action = Gio.SimpleAction.new("support", None)
         support_action.connect("activate", lambda _a, _p: self._window.open_support() if self._window else None)
         self.add_action(support_action)
+
+        suite_action = Gio.SimpleAction.new("suite", None)
+        suite_action.connect("activate", lambda _a, _p: self._window.open_suite() if self._window else None)
+        self.add_action(suite_action)
 
         lang_action = Gio.SimpleAction.new_stateful(
             "set-language",
@@ -346,15 +366,6 @@ class PinguinPhoneApp(Adw.Application):
             issue_url=ISSUES_URL,
         )
         dlg.add_link(t("about.donate_link"), DONATE_URL)
-        for name, key, url in (
-            ("PinguinInstaller", "about.suite_installer", "https://github.com/DoctorxCH/PinguinInstaller"),
-            ("PinguinManager", "about.suite_manager", "https://github.com/DoctorxCH/PinguinManager"),
-            ("PinguinTerminal", "about.suite_terminal", "https://github.com/DoctorxCH/PinguinTerminal"),
-            ("PinguinPhone", "about.suite_phone", "https://github.com/DoctorxCH/PinguinPhone"),
-            ("PinguinShot", "about.suite_shot", "https://github.com/DoctorxCH/PinguinShot"),
-        ):
-            if name != APP_NAME:
-                dlg.add_link(t(key), url)
-        dlg.add_link(t("about.suite_all"), "https://github.com/DoctorxCH?tab=repositories")
+        add_escaped_about_links(dlg)
         if self._window is not None:
             dlg.present(self._window)

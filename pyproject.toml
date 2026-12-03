@@ -38,4 +38,4 @@ Donate = "https://buymeacoffee.com/doctorxch"
 where = ["src"]
 
 [tool.setuptools.package-data]
-pinguin_phone = ["locales/*.json", "assets/*.png"]
+pinguin_phone = ["locales/*.json", "assets/*.png", "assets/icons/*.svg"]
