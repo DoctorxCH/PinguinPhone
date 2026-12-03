@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import posixpath
 import re
 import shlex
 import subprocess
+import tempfile
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
@@ -20,6 +22,18 @@ from .models import (
 from .sysdeps import find_adb, get_tool_status
 
 TransferProgressCallback = Callable[[str, Optional[float]], None]
+
+IMAGE_EXTENSIONS = {
+    ".jpg",
+    ".jpeg",
+    ".png",
+    ".webp",
+    ".gif",
+    ".bmp",
+    ".heic",
+    ".heif",
+    ".avif",
+}
 
 PROTECTED_REMOTE_PATHS = {
     "/",
@@ -420,3 +434,61 @@ def restart_adb_server() -> Tuple[bool, str]:
         return False, (proc.stderr or proc.stdout or "Failed to restart ADB").strip()
     except Exception as exc:
         return False, str(exc)
+
+
+def is_image_entry(entry: RemoteFileEntry) -> bool:
+    """Return True if the remote entry is a supported image file."""
+    if entry.is_dir:
+        return False
+    return Path(entry.name).suffix.lower() in IMAGE_EXTENSIONS
+
+
+def preview_cache_key(serial: str, entry: RemoteFileEntry) -> str:
+    """Return a deterministic cache key for a remote file version."""
+    raw = f"{serial}:{entry.path}:{entry.size}:{entry.modified}".encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()[:24]
+
+
+def pull_remote_file_to_path(serial: str, remote_path: str, dest_file: Path) -> Path:
+    """Pull a single remote file via ADB into an exact local file path atomically."""
+    adb_path = find_adb()
+    if not adb_path:
+        raise RuntimeError("ADB is not installed.")
+    dest_file.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        dir=dest_file.parent,
+        prefix=".tmp-pull-",
+        suffix=dest_file.suffix,
+        delete=False,
+    ) as tmp:
+        tmp_path = Path(tmp.name)
+
+    try:
+        proc = _run_adb(
+            adb_path,
+            ["pull", normalize_remote_path(remote_path), str(tmp_path)],
+            serial=serial,
+            timeout=120,
+        )
+        if proc.returncode != 0 or not tmp_path.is_file():
+            err = (proc.stderr or proc.stdout or "Failed to fetch file").strip()
+            raise RuntimeError(err)
+        tmp_path.replace(dest_file)
+        return dest_file
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
+
+
+def fetch_remote_preview_file(
+    serial: str,
+    entry: RemoteFileEntry,
+    cache_dir: Optional[Path] = None,
+) -> Path:
+    """Return a cached local copy of a remote image file, pulling via ADB if needed."""
+    root = cache_dir or (Path.home() / ".cache" / "pinguin-phone" / "previews")
+    ext = Path(entry.name).suffix.lower() or ".img"
+    target = root / f"{preview_cache_key(serial, entry)}{ext}"
+    if target.is_file() and (entry.size == 0 or target.stat().st_size == entry.size):
+        return target
+    return pull_remote_file_to_path(serial, entry.path, target)

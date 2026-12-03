@@ -121,5 +121,11 @@
   "files.delete_body": "Are you sure you want to permanently delete \"{name}\" from your phone?",
   "files.delete_confirm": "Yes, delete",
   "files.deleted_toast": "Deleted \"{name}\"",
-  "files.select_hint": "First select a file or folder from the list."
+  "files.select_hint": "First select a file or folder from the list.",
+  "files.preview_btn": "Preview",
+  "files.preview_loading": "Loading image preview from phone…",
+  "files.preview_error": "Could not load image: {error}",
+  "files.preview_prev": "Previous image",
+  "files.preview_next": "Next image",
+  "files.preview_counter": "Image {index} of {total}"
 }

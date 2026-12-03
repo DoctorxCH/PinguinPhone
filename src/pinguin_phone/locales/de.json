@@ -121,5 +121,11 @@
   "files.delete_body": "Soll „{name}“ dauerhaft vom Smartphone gelöscht werden?",
   "files.delete_confirm": "Ja, löschen",
   "files.deleted_toast": "„{name}“ wurde gelöscht",
-  "files.select_hint": "Wähle zuerst eine Datei oder einen Ordner aus der Liste."
+  "files.select_hint": "Wähle zuerst eine Datei oder einen Ordner aus der Liste.",
+  "files.preview_btn": "Vorschau",
+  "files.preview_loading": "Lade Bildvorschau vom Handy…",
+  "files.preview_error": "Bild konnte nicht geladen werden: {error}",
+  "files.preview_prev": "Vorheriges Bild",
+  "files.preview_next": "Nächstes Bild",
+  "files.preview_counter": "Bild {index} von {total}"
 }

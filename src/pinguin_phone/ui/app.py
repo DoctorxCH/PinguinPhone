@@ -82,6 +82,10 @@ APP_CSS = """
 .support-subtle:hover {
     opacity: 1.0;
 }
+.thumb-box {
+    border-radius: 8px;
+    background-color: alpha(@window_fg_color, 0.06);
+}
 """
 
 

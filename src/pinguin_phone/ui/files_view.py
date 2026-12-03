@@ -3,28 +3,39 @@
 from __future__ import annotations
 
 import posixpath
+import shutil
+import tempfile
 import threading
 from pathlib import Path
-from typing import Callable, List, Optional
+from typing import Callable, Dict, List, Optional
 
 import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
+gi.require_version("GdkPixbuf", "2.0")
+from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, Gtk  # noqa: E402
 
 from ..adb_client import (  # noqa: E402
     delete_remote_entry,
+    fetch_remote_preview_file,
+    is_image_entry,
     list_remote_dir,
     make_remote_dir,
     normalize_remote_path,
+    preview_cache_key,
     pull_entries,
+    pull_remote_file_to_path,
     push_files,
     remote_path_exists,
 )
 from ..i18n import t  # noqa: E402
 from ..models import AndroidDevice, DeviceSnapshot, DeviceState, RemoteFileEntry  # noqa: E402
 from .dialogs import open_uri  # noqa: E402
+
+THUMB_CACHE_DIR = Path.home() / ".cache" / "pinguin-phone" / "thumbs"
+MAX_AUTO_THUMBS = 80
+MAX_AUTO_THUMB_BYTES = 25 * 1024 * 1024
 
 
 def _format_size(num_bytes: int) -> str:
@@ -62,6 +73,9 @@ class FilesView(Gtk.Box):
         self._active_serial: Optional[str] = None
         self._current_path: str = "/sdcard"
         self._all_entries: List[RemoteFileEntry] = []
+        self._visible_entries: List[RemoteFileEntry] = []
+        self._thumb_widgets: Dict[str, Gtk.Stack] = {}
+        self._thumb_gen: int = 0
         self._is_busy = False
 
         self._stack = Gtk.Stack(vexpand=True, hexpand=True)
@@ -277,6 +291,11 @@ class FilesView(Gtk.Box):
         return False
 
     def _render_entries(self) -> None:
+        self._thumb_gen += 1
+        current_gen = self._thumb_gen
+        self._thumb_widgets.clear()
+        self._visible_entries.clear()
+
         child = self._list_box.get_first_child()
         while child is not None:
             nxt = child.get_next_sibling()
@@ -284,23 +303,115 @@ class FilesView(Gtk.Box):
             child = nxt
 
         query = self._search_entry.get_text().strip().lower()
+        image_queue: List[RemoteFileEntry] = []
         for entry in self._all_entries:
             if query and query not in entry.name.lower():
                 continue
+            self._visible_entries.append(entry)
             row = Adw.ActionRow(
                 title=GLib.markup_escape_text(entry.name),
                 subtitle=GLib.markup_escape_text(
                     entry.modified if entry.is_dir else f"{_format_size(entry.size)} · {entry.modified}".strip(" ·")
                 ),
             )
-            icon_name = "folder-symbolic" if entry.is_dir else "text-x-generic-symbolic"
-            row.add_prefix(Gtk.Image.new_from_icon_name(icon_name))
             if entry.is_dir:
+                row.add_prefix(Gtk.Image.new_from_icon_name("folder-symbolic"))
                 badge = Gtk.Label(label=t("files.folder_badge"), valign=Gtk.Align.CENTER)
                 badge.add_css_class("format-pill")
                 row.add_suffix(badge)
+            elif is_image_entry(entry):
+                thumb_stack = Gtk.Stack(valign=Gtk.Align.CENTER)
+                thumb_stack.set_size_request(44, 44)
+                thumb_stack.add_css_class("thumb-box")
+                thumb_stack.set_overflow(Gtk.Overflow.HIDDEN)
+
+                fallback_icon = Gtk.Image.new_from_icon_name("image-x-generic-symbolic")
+                fallback_icon.set_pixel_size(24)
+                thumb_stack.add_named(fallback_icon, "icon")
+
+                thumb_pic = Gtk.Picture(can_shrink=True, content_fit=Gtk.ContentFit.COVER)
+                thumb_pic.set_size_request(44, 44)
+                thumb_stack.add_named(thumb_pic, "pic")
+                thumb_stack.set_visible_child_name("icon")
+
+                row.add_prefix(thumb_stack)
+                self._thumb_widgets[entry.path] = thumb_stack
+                image_queue.append(entry)
+
+                preview_btn = Gtk.Button(
+                    icon_name="view-reveal-symbolic",
+                    tooltip_text=t("files.preview_btn"),
+                    valign=Gtk.Align.CENTER,
+                )
+                preview_btn.add_css_class("flat")
+                preview_btn.connect("clicked", lambda _b, e=entry: self._open_image_preview(e))
+                row.add_suffix(preview_btn)
+            else:
+                row.add_prefix(Gtk.Image.new_from_icon_name("text-x-generic-symbolic"))
+
             row._remote_entry = entry  # type: ignore[attr-defined]
             self._list_box.append(row)
+
+        if image_queue and self._active_serial:
+            self._start_thumbnail_loader(self._active_serial, image_queue, current_gen)
+
+    def _start_thumbnail_loader(
+        self,
+        serial: str,
+        entries: List[RemoteFileEntry],
+        gen: int,
+    ) -> None:
+        THUMB_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        limited = [e for e in entries if e.size <= MAX_AUTO_THUMB_BYTES][:MAX_AUTO_THUMBS]
+
+        def worker() -> None:
+            for entry in limited:
+                if self._thumb_gen != gen:
+                    return
+                thumb_path = THUMB_CACHE_DIR / f"{preview_cache_key(serial, entry)}.png"
+                if not thumb_path.is_file():
+                    try:
+                        with tempfile.TemporaryDirectory(prefix="pinguin-thumb-") as tmp:
+                            ext = Path(entry.name).suffix.lower() or ".jpg"
+                            raw_file = Path(tmp) / f"img{ext}"
+                            pull_remote_file_to_path(serial, entry.path, raw_file)
+                            _build_thumbnail_png(raw_file, thumb_path)
+                    except Exception:
+                        continue
+                if self._thumb_gen != gen:
+                    return
+                if thumb_path.is_file():
+                    GLib.idle_add(self._apply_thumbnail, gen, entry.path, thumb_path)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _apply_thumbnail(self, gen: int, remote_path: str, thumb_path: Path) -> bool:
+        if self._thumb_gen != gen:
+            return False
+        stack = self._thumb_widgets.get(remote_path)
+        if stack is None:
+            return False
+        pic = stack.get_child_by_name("pic")
+        if isinstance(pic, Gtk.Picture):
+            pic.set_filename(str(thumb_path))
+            stack.set_visible_child_name("pic")
+        return False
+
+    def _open_image_preview(self, entry: RemoteFileEntry) -> None:
+        if not self._active_serial:
+            return
+        images = [e for e in self._visible_entries if is_image_entry(e)]
+        if entry not in images:
+            images = [entry]
+        start_idx = images.index(entry)
+        dlg = ImagePreviewDialog(
+            self._parent,
+            serial=self._active_serial,
+            images=images,
+            start_index=start_idx,
+            on_toast=self._on_toast,
+        )
+        dlg.present(self._parent)
 
     def _on_row_double_click(self, _gesture: Gtk.GestureClick, n_press: int, _x: float, y: float) -> None:
         if n_press != 2:
@@ -309,10 +420,14 @@ class FilesView(Gtk.Box):
         if row is None:
             return
         entry: Optional[RemoteFileEntry] = getattr(row, "_remote_entry", None)
-        if entry and entry.is_dir:
+        if not entry:
+            return
+        if entry.is_dir:
             self._current_path = entry.path
             self._search_entry.set_text("")
             self.refresh_directory()
+        elif is_image_entry(entry):
+            self._open_image_preview(entry)
 
     def _selected_entries(self) -> List[RemoteFileEntry]:
         selected: List[RemoteFileEntry] = []
@@ -522,3 +637,189 @@ class FilesView(Gtk.Box):
         dest = _default_pc_download_dir()
         dest.mkdir(parents=True, exist_ok=True)
         open_uri(self._parent, f"file://{dest}")
+
+
+def _build_thumbnail_png(source_image: Path, dest_png: Path) -> None:
+    """Create a 96px thumbnail PNG respecting EXIF orientation when possible."""
+    dest_png.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(source_image), 96, 96, True)
+        if pixbuf is not None:
+            oriented = pixbuf.apply_embedded_orientation()
+            if oriented is not None:
+                pixbuf = oriented
+            pixbuf.savev(str(dest_png), "png", [], [])
+            return
+    except Exception:
+        pass
+
+    # Fallback via Gdk.Texture (supports HEIC/AVIF via glycin on modern Fedora)
+    texture = Gdk.Texture.new_from_filename(str(source_image))
+    texture.save_to_png(str(dest_png))
+
+
+class ImagePreviewDialog(Adw.Dialog):
+    """Large image preview lightbox with previous/next browsing and 1-click PC save."""
+
+    def __init__(
+        self,
+        parent_window: Adw.ApplicationWindow,
+        serial: str,
+        images: List[RemoteFileEntry],
+        start_index: int,
+        on_toast: Callable[[str], None],
+    ) -> None:
+        super().__init__(title="", content_width=840, content_height=680)
+        self._parent = parent_window
+        self._serial = serial
+        self._images = images
+        self._index = max(0, min(start_index, len(images) - 1))
+        self._on_toast = on_toast
+        self._load_gen = 0
+        self._current_local_file: Optional[Path] = None
+
+        toolbar = Adw.ToolbarView()
+        header = Adw.HeaderBar()
+
+        self._prev_btn = Gtk.Button(icon_name="go-previous-symbolic", tooltip_text=t("files.preview_prev"))
+        self._prev_btn.connect("clicked", lambda _b: self._step(-1))
+        header.pack_start(self._prev_btn)
+
+        self._next_btn = Gtk.Button(icon_name="go-next-symbolic", tooltip_text=t("files.preview_next"))
+        self._next_btn.connect("clicked", lambda _b: self._step(1))
+        header.pack_start(self._next_btn)
+
+        self._title_lbl = Gtk.Label(label="", ellipsize=3)
+        self._title_lbl.add_css_class("heading")
+        header.set_title_widget(self._title_lbl)
+
+        self._save_btn = Gtk.Button(label=t("files.download_btn"))
+        self._save_btn.add_css_class("suggested-action")
+        self._save_btn.add_css_class("pill")
+        self._save_btn.connect("clicked", self._on_save_to_pc)
+        header.pack_end(self._save_btn)
+
+        toolbar.add_top_bar(header)
+
+        content_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, vexpand=True, hexpand=True)
+        content_box.set_margin_top(10)
+        content_box.set_margin_bottom(12)
+        content_box.set_margin_start(14)
+        content_box.set_margin_end(14)
+
+        self._view_stack = Gtk.Stack(vexpand=True, hexpand=True)
+
+        loading_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
+        spinner = Gtk.Spinner(spinning=True)
+        spinner.set_size_request(36, 36)
+        loading_box.append(spinner)
+        loading_box.append(Gtk.Label(label=t("files.preview_loading")))
+        self._view_stack.add_named(loading_box, "loading")
+
+        self._picture = Gtk.Picture(can_shrink=True, content_fit=Gtk.ContentFit.CONTAIN, vexpand=True, hexpand=True)
+        self._view_stack.add_named(self._picture, "image")
+
+        self._error_lbl = Gtk.Label(label="", wrap=True, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
+        self._error_lbl.add_css_class("dim-label")
+        self._view_stack.add_named(self._error_lbl, "error")
+
+        content_box.append(self._view_stack)
+
+        self._meta_lbl = Gtk.Label(label="", xalign=0.5)
+        self._meta_lbl.add_css_class("caption")
+        self._meta_lbl.add_css_class("dim-label")
+        content_box.append(self._meta_lbl)
+
+        toolbar.set_content(content_box)
+        self.set_child(toolbar)
+
+        key_ctrl = Gtk.EventControllerKey()
+        key_ctrl.connect("key-pressed", self._on_key_pressed)
+        self.add_controller(key_ctrl)
+
+        self._load_current()
+
+    def _on_key_pressed(self, _ctrl: Gtk.EventControllerKey, keyval: int, _keycode: int, _state: Gdk.ModifierType) -> bool:
+        if keyval == Gdk.KEY_Left:
+            self._step(-1)
+            return True
+        if keyval == Gdk.KEY_Right:
+            self._step(1)
+            return True
+        return False
+
+    def _step(self, delta: int) -> None:
+        nxt = self._index + delta
+        if 0 <= nxt < len(self._images):
+            self._index = nxt
+            self._load_current()
+
+    def _load_current(self) -> None:
+        entry = self._images[self._index]
+        self._load_gen += 1
+        gen = self._load_gen
+        self._current_local_file = None
+
+        self.set_title(entry.name)
+        self._title_lbl.set_label(entry.name)
+        self._prev_btn.set_sensitive(self._index > 0)
+        self._next_btn.set_sensitive(self._index < len(self._images) - 1)
+        self._save_btn.set_sensitive(False)
+
+        counter = t("files.preview_counter", index=self._index + 1, total=len(self._images))
+        meta = f"{counter} · {_format_size(entry.size)}"
+        if entry.modified:
+            meta += f" · {entry.modified}"
+        self._meta_lbl.set_label(meta)
+        self._view_stack.set_visible_child_name("loading")
+
+        def worker() -> None:
+            try:
+                local_path = fetch_remote_preview_file(self._serial, entry)
+                GLib.idle_add(self._on_loaded, gen, local_path, "")
+            except Exception as exc:
+                GLib.idle_add(self._on_loaded, gen, None, str(exc))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_loaded(self, gen: int, local_path: Optional[Path], error: str) -> bool:
+        if gen != self._load_gen:
+            return False
+        if local_path is not None and local_path.is_file():
+            self._current_local_file = local_path
+            self._picture.set_filename(str(local_path))
+            self._view_stack.set_visible_child_name("image")
+            self._save_btn.set_sensitive(True)
+        else:
+            self._error_lbl.set_label(t("files.preview_error", error=error))
+            self._view_stack.set_visible_child_name("error")
+        return False
+
+    def _on_save_to_pc(self, _btn: Gtk.Button) -> None:
+        entry = self._images[self._index]
+        dest_dir = _default_pc_download_dir()
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        dest_file = dest_dir / entry.name
+        if self._current_local_file and self._current_local_file.is_file():
+            shutil.copy2(self._current_local_file, dest_file)
+            self._on_toast(t("files.download_done", count=1, dest=str(dest_dir)))
+            return
+
+        self._save_btn.set_sensitive(False)
+
+        def worker() -> None:
+            try:
+                pulled, errors = pull_entries(self._serial, [entry.path], dest_dir)
+                GLib.idle_add(self._on_save_done, pulled, dest_dir, errors)
+            except Exception as exc:
+                GLib.idle_add(self._on_save_done, 0, dest_dir, [str(exc)])
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_save_done(self, pulled: int, dest_dir: Path, errors: List[str]) -> bool:
+        self._save_btn.set_sensitive(True)
+        if pulled > 0:
+            self._on_toast(t("files.download_done", count=pulled, dest=str(dest_dir)))
+        if errors:
+            self._on_toast(t("files.transfer_error", error=errors[0]))
+        return False

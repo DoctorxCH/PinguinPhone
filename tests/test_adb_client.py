@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 from pinguin_phone import adb_client
-from pinguin_phone.models import DeviceState
+from pinguin_phone.models import DeviceState, RemoteFileEntry
 
 
 class TestAdbClient(unittest.TestCase):
@@ -73,6 +73,32 @@ class TestAdbClient(unittest.TestCase):
             for bad in ("/", "/sdcard", "/storage/emulated/0"):
                 with self.assertRaises(ValueError):
                     adb_client.delete_remote_entry("ABC123", bad)
+
+    def test_is_image_entry_and_cache_key(self) -> None:
+        photo = RemoteFileEntry(name="IMG_001.JPG", path="/sdcard/DCIM/IMG_001.JPG", is_dir=False, size=1024, modified="2026-12-03 10:00")
+        doc = RemoteFileEntry(name="notes.pdf", path="/sdcard/Documents/notes.pdf", is_dir=False, size=500)
+        folder = RemoteFileEntry(name="Photos.jpg", path="/sdcard/Photos.jpg", is_dir=True)
+
+        self.assertTrue(adb_client.is_image_entry(photo))
+        self.assertFalse(adb_client.is_image_entry(doc))
+        self.assertFalse(adb_client.is_image_entry(folder))
+
+        key1 = adb_client.preview_cache_key("SER1", photo)
+        key2 = adb_client.preview_cache_key("SER1", RemoteFileEntry(name="IMG_001.JPG", path="/sdcard/DCIM/IMG_001.JPG", is_dir=False, size=2048, modified="2026-12-03 10:00"))
+        self.assertNotEqual(key1, key2)
+
+    def test_fetch_remote_preview_file_uses_cache(self) -> None:
+        photo = RemoteFileEntry(name="pic.png", path="/sdcard/pic.png", is_dir=False, size=4, modified="2026-12-03 10:00")
+        with tempfile.TemporaryDirectory() as tmp:
+            cache_dir = Path(tmp)
+            key = adb_client.preview_cache_key("SER1", photo)
+            cached = cache_dir / f"{key}.png"
+            cached.write_bytes(b"1234")
+
+            with mock.patch("pinguin_phone.adb_client.pull_remote_file_to_path") as mock_pull:
+                res = adb_client.fetch_remote_preview_file("SER1", photo, cache_dir=cache_dir)
+                self.assertEqual(res, cached)
+                mock_pull.assert_not_called()
 
 
 if __name__ == "__main__":
