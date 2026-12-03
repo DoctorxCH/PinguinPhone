@@ -75,6 +75,18 @@ Installiert PinguinPhone sauber in dein Benutzerverzeichnis (`~/.local/share/pin
 
 ---
 
+## Weitere Pinguin-Apps von DoctorxCH
+
+| App | Beschreibung | Repository |
+| --- | --- | --- |
+| **PinguinInstaller** | Drag-&-Drop-Installer für Archive, AppImages, `.deb` und `.exe` | [GitHub](https://github.com/DoctorxCH/PinguinInstaller) |
+| **PinguinManager** | Task-Manager, Leistungsdiagramme und logische Speicheranalyse | [GitHub](https://github.com/DoctorxCH/PinguinManager) |
+| **PinguinTerminal** | Einsteigerfreundliches Terminal mit Live-Erklärungen und 1-Klick-Befehlen | [GitHub](https://github.com/DoctorxCH/PinguinTerminal) |
+| **PinguinPhone** | Android-Bildschirmspiegelung, Steuerung und USB-Dateitransfer | [GitHub](https://github.com/DoctorxCH/PinguinPhone) |
+| **PinguinShot** | Screenshot-Studio, Anmerkungs-Editor und Tastenkürzel-Manager | [GitHub](https://github.com/DoctorxCH/PinguinShot) |
+
+---
+
 ## Projekt unterstützen
 
 PinguinPhone ist kostenlos und Open Source. Wenn dir die App Zeit spart, kannst du die Entwicklung optional über [buymeacoffee.com/doctorxch](https://buymeacoffee.com/doctorxch) oder per QR-Code unterstützen:

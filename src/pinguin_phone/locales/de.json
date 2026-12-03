@@ -127,5 +127,11 @@
   "files.preview_error": "Bild konnte nicht geladen werden: {error}",
   "files.preview_prev": "Vorheriges Bild",
   "files.preview_next": "Nächstes Bild",
-  "files.preview_counter": "Bild {index} von {total}"
+  "files.preview_counter": "Bild {index} von {total}",
+  "about.suite_installer": "🐧 PinguinInstaller – Drag-&-Drop App-Installer",
+  "about.suite_manager": "🐧 PinguinManager – Systemmonitor & Bereinigung",
+  "about.suite_terminal": "🐧 PinguinTerminal – Einsteiger-Terminal & Befehle",
+  "about.suite_phone": "🐧 PinguinPhone – Android-Bildschirm & USB-Dateien",
+  "about.suite_shot": "🐧 PinguinShot – Screenshots, Editor & Tastenkürzel",
+  "about.suite_all": "🐧 Alle Pinguin-Apps von DoctorxCH auf GitHub"
 }

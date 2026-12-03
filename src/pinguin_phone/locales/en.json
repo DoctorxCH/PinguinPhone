@@ -127,5 +127,11 @@
   "files.preview_error": "Could not load image: {error}",
   "files.preview_prev": "Previous image",
   "files.preview_next": "Next image",
-  "files.preview_counter": "Image {index} of {total}"
+  "files.preview_counter": "Image {index} of {total}",
+  "about.suite_installer": "🐧 PinguinInstaller – Drag & Drop App Installer",
+  "about.suite_manager": "🐧 PinguinManager – System Monitor & Cleaner",
+  "about.suite_terminal": "🐧 PinguinTerminal – Beginner Terminal & Commands",
+  "about.suite_phone": "🐧 PinguinPhone – Android Mirror & USB Files",
+  "about.suite_shot": "🐧 PinguinShot – Screenshots, Editor & Shortcuts",
+  "about.suite_all": "🐧 All Pinguin Apps by DoctorxCH on GitHub"
 }
